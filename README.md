@@ -11,15 +11,94 @@ This repo will be used to play around with the next step of the project before f
 - Scaffold only
 - Ready for experiments
 
-## Puzzle Import
+## Pre-Packaging Install
+
+If you are running from source in WSL or another Linux shell, use a virtual
+environment before packaging or installing the project:
+
+```bash
+cd /mnt/c/Users/otism/code/tactics-testing
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -U pip setuptools wheel
+python -m pip install .
+```
+
+After that, launch the app with:
+
+```bash
+terminal-chess
+```
+
+If you are still iterating on the source tree, you can also run the module
+directly from the activated environment:
+
+```bash
+python -m terminal_chess
+```
+
+## Running
+
+If the project is installed or packaged, the main command is:
+
+```bash
+terminal-chess
+```
+
+That launches the interactive chess menu.
+
+You can also jump straight into tactics training:
+
+```bash
+terminal-chess tactics
+```
+
+## Importing Puzzles
 
 The tactics trainer uses the official Lichess puzzle CSV format. The helper script
 [`import_puzzles.py`](/c:/Users/otism/code/tactics-testing/import_puzzles.py) can download
-the puzzle dump, filter it by rating, and write a local [`puzzles.csv`](/c:/Users/otism/code/tactics-testing/puzzles.csv)
+the puzzle dump, filter it around a target rating, and write a local [`puzzles.csv`](/c:/Users/otism/code/tactics-testing/puzzles.csv)
 that the game reads directly.
 
-By default the importer:
-- filters puzzles to the 800-1400 rating band
-- writes 500 puzzles for quick local testing
+The default import flow is interactive:
 
-Use `--limit` to raise that cap when you want a larger set.
+```bash
+terminal-chess import
+```
+
+It will prompt for:
+- a target rating
+- a puzzle count limit, defaulting to 500
+
+The importer automatically filters to target rating +/- 100.
+
+If you want to run it directly, the same script works on its own too:
+
+```bash
+python import_puzzles.py
+```
+
+If you want a non-interactive import, you can still pass flags like `--target-rating`
+and `--limit` manually.
+
+## Packaging Note
+
+This repo now includes a `pyproject.toml` and a `terminal-chess` console script entry
+point, so packagers can install the project and expose the `terminal-chess` command
+from their distro package.
+
+## Dependencies
+
+Runtime dependency:
+- `zstandard` for reading the official Lichess `.zst` puzzle dump during import
+
+Install the project with:
+
+```bash
+pip install .
+```
+
+That will pull in the declared dependency list from `pyproject.toml`.
+
+For WSL or other externally managed Python installs, prefer the virtual
+environment flow above instead of installing system-wide.

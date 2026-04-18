@@ -1,15 +1,14 @@
 """
 Download and filter the official Lichess puzzle database into a local CSV
 that the tactics trainer can load directly.
-**Run this and adjust values to your liking**
-python import_puzzles.py --download --min-rating 800 --max-rating 1400 --limit 500
 
+Recommended interactive flow:
+  python import_puzzles.py
 
-Defaults:
-- rating range: 800 to 1400
-- output limit: 500 puzzles
+That will prompt for a target rating, filter the puzzle dump to target +/- 100,
+and use a default output limit of 500 puzzles unless you choose otherwise.
 
-That 500-puzzle cap is intentional for quick local testing and smaller files.
+The 500-puzzle cap is intentional for quick local testing and smaller files.
 Raise --limit if you want a larger training set, or remove/adjust it later once
 you know how much disk space and startup time you want to spend.
 """
@@ -54,31 +53,73 @@ def to_int(value):
         return None
 
 
-def main():
+def prompt_int(prompt, default=None):
+    suffix = f" [{default}]" if default is not None else ""
+    while True:
+        raw = input(f"{prompt}{suffix}: ").strip()
+        if not raw:
+            return default
+        try:
+            return int(raw)
+        except ValueError:
+            print("Please enter a whole number.")
+
+
+def prompt_yes_no(prompt, default=True):
+    suffix = " [Y/n]" if default else " [y/N]"
+    while True:
+        raw = input(f"{prompt}{suffix}: ").strip().lower()
+        if not raw:
+            return default
+        if raw in ("y", "yes"):
+            return True
+        if raw in ("n", "no"):
+            return False
+        print("Please answer yes or no.")
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Download and filter Lichess puzzle CSV data.")
-    parser.add_argument("--min-rating", type=int, default=800)
-    parser.add_argument("--max-rating", type=int, default=1400)
-    parser.add_argument("--limit", type=int, default=500, help="Max puzzles to write.")
+    parser.add_argument("--target-rating", type=int, default=None, help="Target rating to filter around.")
+    parser.add_argument("--min-rating", type=int, default=None, help="Lower bound when not using --target-rating.")
+    parser.add_argument("--max-rating", type=int, default=None, help="Upper bound when not using --target-rating.")
+    parser.add_argument("--limit", type=int, default=None, help="Max puzzles to write.")
     parser.add_argument("--download", action="store_true", help="Download the official zst file first.")
     parser.add_argument("--source", default="lichess_db_puzzle.csv.zst", help="Path to a local .zst file.")
     parser.add_argument("--output", default="puzzles.csv", help="Output CSV path.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    if args.target_rating is None and (args.min_rating is None or args.max_rating is None):
+        target = prompt_int("Target rating", 1200)
+        args.target_rating = target
+
+    if args.target_rating is not None:
+        min_rating = args.target_rating - 100
+        max_rating = args.target_rating + 100
+    else:
+        min_rating = args.min_rating
+        max_rating = args.max_rating
+
+    if min_rating is None:
+        min_rating = prompt_int("Minimum rating", 800)
+    if max_rating is None:
+        max_rating = prompt_int("Maximum rating", 1400)
+
+    if args.limit is None:
+        args.limit = prompt_int("How many puzzles should we write", 500)
 
     source_path = args.source
-    if args.download:
+    if args.download or not os.path.exists(source_path):
+        if not args.download and not os.path.exists(source_path):
+            if not prompt_yes_no(f"Source file not found at {source_path}. Download the official dump now?", True):
+                raise SystemExit("Import cancelled.")
         print(f"Downloading {PUZZLE_URL} ...")
         download_file(PUZZLE_URL, source_path)
-
-    if not os.path.exists(source_path):
-        raise SystemExit(
-            f"Source file not found: {source_path}\n"
-            f"Use --download to fetch it from {PUZZLE_URL}"
-        )
 
     selected = []
     for row in iter_csv_rows_from_zst(source_path):
         rating = to_int(row.get("Rating"))
-        if rating is None or not (args.min_rating <= rating <= args.max_rating):
+        if rating is None or not (min_rating <= rating <= max_rating):
             continue
         selected.append(row)
         if len(selected) >= args.limit:
