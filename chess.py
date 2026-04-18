@@ -1,4 +1,6 @@
 import os
+import csv
+import json
 import sys
 
 PIECES = {
@@ -18,15 +20,196 @@ PST = {
     'K': [[-30,-40,-40,-50,-50,-40,-40,-30], [-30,-40,-40,-50,-50,-40,-40,-30], [-30,-40,-40,-50,-50,-40,-40,-30], [-30,-40,-40,-50,-50,-40,-40,-30], [-20,-30,-30,-40,-40,-30,-30,-20], [-10,-20,-20,-20,-20,-20,-20,-10], [ 20, 20,  0,  0,  0,  0, 20, 20], [ 20, 30, 10,  0,  0, 10, 30, 20]]
 }
 
+def fen_to_board(fen):
+    """
+    Converts a FEN string into an 8x8 list of lists.
+    Example: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    """
+    # 1. Isolate the board position (the first segment)
+    board_part = fen.split(' ')[0]
+    rows = board_part.split('/')
+
+    board = []
+
+    for row in rows:
+        board_row = []
+        for char in row:
+            if char.isdigit():
+                # If it's a number (1-8), append that many empty spaces
+                board_row.extend([' '] * int(char))
+            else:
+                # Otherwise, it's a piece (P, p, R, r, etc.)
+                board_row.append(char)
+        board.append(board_row)
+
+    return board
+
+class TacticsEngine:
+    def __init__(self, puzzle_list=None, puzzle_path="puzzles.csv", stats_path="user_stats.json"):
+        self.puzzle_path = puzzle_path
+        self.stats_path = stats_path
+        self.puzzles = puzzle_list if puzzle_list is not None else self.load_puzzles()
+        self.current_idx = 0
+        self.stats = {"correct": 0, "wrong": 0}
+        self.step = 0
+        self.user_stats = self.load_user_stats()
+
+    def load_puzzles(self):
+        if os.path.exists(self.puzzle_path):
+            try:
+                with open(self.puzzle_path, "r", encoding="utf-8", newline="") as f:
+                    reader = csv.DictReader(f)
+                    puzzles = []
+                    for row in reader:
+                        puzzle_id = (row.get("PuzzleId") or row.get("id") or "").strip()
+                        fen = (row.get("FEN") or row.get("fen") or "").strip()
+                        moves_raw = (row.get("Moves") or row.get("moves") or "").strip()
+                        if not puzzle_id or not fen or not moves_raw:
+                            continue
+                        puzzles.append({
+                            "id": puzzle_id,
+                            "fen": fen,
+                            "moves": moves_raw.split(),
+                            "rating": int(row["Rating"]) if row.get("Rating", "").strip().isdigit() else row.get("Rating", "").strip(),
+                            "rating_deviation": int(row["RatingDeviation"]) if row.get("RatingDeviation", "").strip().isdigit() else row.get("RatingDeviation", "").strip(),
+                            "popularity": int(row["Popularity"]) if row.get("Popularity", "").strip().isdigit() else row.get("Popularity", "").strip(),
+                            "nb_plays": int(row["NbPlays"]) if row.get("NbPlays", "").strip().isdigit() else row.get("NbPlays", "").strip(),
+                            "themes": (row.get("Themes") or "").split(),
+                            "source_url": (row.get("GameUrl") or "").strip(),
+                            "opening_tags": (row.get("OpeningTags") or "").split(),
+                        })
+                    return puzzles
+            except (OSError, csv.Error, ValueError):
+                return []
+        json_fallback = self.puzzle_path.rsplit(".", 1)[0] + ".json"
+        if not os.path.exists(json_fallback):
+            return []
+        try:
+            with open(json_fallback, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def load_user_stats(self):
+        default = {"correct": 0, "wrong": 0, "solved_ids": []}
+        if not os.path.exists(self.stats_path):
+            return default
+        try:
+            with open(self.stats_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return default
+            data.setdefault("correct", 0)
+            data.setdefault("wrong", 0)
+            data.setdefault("solved_ids", [])
+            return data
+        except (OSError, json.JSONDecodeError):
+            return default
+
+    def save_user_stats(self):
+        try:
+            with open(self.stats_path, "w", encoding="utf-8") as f:
+                json.dump(self.user_stats, f, indent=2)
+        except OSError:
+            pass
+
+    def get_next_puzzle(self):
+        solved = set(self.user_stats.get("solved_ids", []))
+        for idx, puzzle in enumerate(self.puzzles):
+            if puzzle.get("id") not in solved:
+                self.current_idx = idx
+                return puzzle
+        return None
+
+    def mark_solved(self, puzzle):
+        puzzle_id = puzzle.get("id")
+        if puzzle_id is not None and puzzle_id not in self.user_stats["solved_ids"]:
+            self.user_stats["solved_ids"].append(puzzle_id)
+        self.user_stats["correct"] += 1
+        self.stats["correct"] += 1
+        self.save_user_stats()
+
+    def load_puzzle(self, game_instance):
+        puzzle = self.puzzles[self.current_idx]
+        game_instance.load_position_from_fen(puzzle["fen"])
+        if "turn" in puzzle:
+            game_instance.turn = puzzle["turn"]
+        self.step = 0
+        return puzzle
+
+    def check_move(self, move_str, puzzle):
+        moves = puzzle.get("moves", [])
+        if self.step >= len(moves):
+            return "Solved"
+        if move_str == moves[self.step]:
+            self.step += 1
+            self.stats["correct"] += 1
+            self.user_stats["correct"] += 1
+            self.save_user_stats()
+            return "Correct"
+        else:
+            self.stats["wrong"] += 1
+            self.user_stats["wrong"] += 1
+            self.save_user_stats()
+            return "Wrong"
+
+    def is_solved(self, puzzle):
+        return self.step >= len(puzzle.get("moves", []))
+
+    def record_skip(self):
+        self.stats["wrong"] += 1
+        self.user_stats["wrong"] += 1
+        self.save_user_stats()
+
+    def advance_puzzle(self):
+        self.current_idx += 1
+        self.step = 0
+
 class ChessGame:
     def __init__(self):
         self.board = self.reset_board()
         self.turn, self.history, self.en_passant_target = 'white', [], None
+        self.move_record = []
         self.moved_status = {(0,0):False, (0,4):False, (0,7):False, (7,0):False, (7,4):False, (7,7):False}
         self.ai_color = None
 
     def reset_board(self):
         return [['r','n','b','q','k','b','n','r'],['p','p','p','p','p','p','p','p'],[' ']*8,[' ']*8,[' ']*8,[' ']*8,['P','P','P','P','P','P','P','P'],['R','N','B','Q','K','B','N','R']]
+
+    def load_position_from_fen(self, fen):
+        parts = fen.split(' ')
+        # Update the board
+        self.board = fen_to_board(fen)
+
+        # Update whose turn it is
+        if len(parts) > 1:
+            self.turn = 'white' if parts[1] == 'w' else 'black'
+
+        # Reset history when loading a new puzzle
+        self.history = []
+        self.move_record = []
+        self.en_passant_target = None
+        self.moved_status = {(0,0):False, (0,4):False, (0,7):False, (7,0):False, (7,4):False, (7,7):False}
+
+    def apply_uci_move(self, move_str):
+        if len(move_str) != 4:
+            return False, "Invalid Format."
+        try:
+            sc, sr, ec, er = ord(move_str[0]) - 97, 8 - int(move_str[1]), ord(move_str[2]) - 97, 8 - int(move_str[3])
+            legal_moves = self.get_legal_moves(self.board, self.turn)
+            if not any(m == (sr, sc, er, ec) for m in legal_moves):
+                return False, "Illegal."
+            self.history.append(([r[:] for r in self.board], self.turn, dict(self.moved_status), self.en_passant_target))
+            p = self.board[sr][sc]
+            if p.lower() == 'p' and (er == 0 or er == 7):
+                p = ('Q' if p.isupper() else 'q')
+            self.board[er][ec], self.board[sr][sc] = p, ' '
+            self.turn = 'black' if self.turn == 'white' else 'white'
+            self.move_record.append(move_str)
+            return True, ""
+        except Exception:
+            return False, "Invalid Format."
 
     def render(self, msg=""):
         os.system('cls' if os.name == 'nt' else 'clear')
@@ -144,21 +327,80 @@ class ChessGame:
             self.board, self.turn, self.moved_status, self.en_passant_target = self.history.pop()
             if self.ai_color and self.history: self.board, self.turn, self.moved_status, self.en_passant_target = self.history.pop()
             return True, ""
-        try:
-            sc, sr, ec, er = ord(cmd[0])-97, 8-int(cmd[1]), ord(cmd[2])-97, 8-int(cmd[3])
-            if not any(m == (sr,sc,er,ec) for m in self.get_legal_moves(self.board, self.turn)): return False, "Illegal."
-            self.history.append(([r[:] for r in self.board], self.turn, dict(self.moved_status), self.en_passant_target))
-            p = self.board[sr][sc]
-            if p.lower() == 'p' and (er == 0 or er == 7): p = ('Q' if p.isupper() else 'q')
-            self.board[er][ec], self.board[sr][sc] = p, ' '
-            self.turn = 'black' if self.turn == 'white' else 'white'
-            return True, ""
-        except: return False, "Invalid Format."
+        return self.apply_uci_move(cmd)
+
+    def play_tactics(self):
+        tactics = TacticsEngine()
+        if not tactics.puzzles:
+            print("No puzzles found. Create puzzles.json first.")
+            input("Press Enter to return...")
+            return
+
+        while True:
+            puzzle = tactics.get_next_puzzle()
+            if not puzzle:
+                print("All puzzles solved. Nice work.")
+                input("Press Enter to return...")
+                return
+
+            tactics.load_puzzle(self)
+            while True:
+                self.render(f"Tactics: {puzzle.get('difficulty', 'Unknown')} | Correct: {tactics.user_stats['correct']} Wrong: {tactics.user_stats['wrong']}")
+                cmd = input("Enter move (or type 'skip', 'exit'): ").strip().lower()
+
+                if cmd in ("exit", "quit", "q"):
+                    return
+                if cmd in ("skip", "s", "next"):
+                    expected = puzzle.get("moves", [])[tactics.step] if tactics.step < len(puzzle.get("moves", [])) else "(none)"
+                    print(f"Skipped. Expected move: {expected}")
+                    tactics.record_skip()
+                    input("Press Enter for next puzzle...")
+                    tactics.advance_puzzle()
+                    break
+
+                result = tactics.check_move(cmd, puzzle)
+                if result == "Wrong":
+                    print("Wrong move.")
+                    input("Press Enter to try again...")
+                    continue
+                if result == "Solved":
+                    tactics.mark_solved(puzzle)
+                    print("Puzzle Solved!")
+                    input("Press Enter for next puzzle...")
+                    tactics.advance_puzzle()
+                    break
+
+                if tactics.is_solved(puzzle):
+                    tactics.mark_solved(puzzle)
+                    print("Puzzle Solved!")
+                    input("Press Enter for next puzzle...")
+                    tactics.advance_puzzle()
+                    break
+
+                if tactics.step < len(puzzle.get("moves", [])):
+                    reply = puzzle["moves"][tactics.step]
+                    ok, msg = self.apply_uci_move(reply)
+                    if not ok:
+                        print(f"Puzzle data error: {msg}")
+                        input("Press Enter to skip this puzzle...")
+                        tactics.record_skip()
+                        tactics.advance_puzzle()
+                        break
+                    tactics.step += 1
+                    if tactics.is_solved(puzzle):
+                        tactics.mark_solved(puzzle)
+                        print("Puzzle Solved!")
+                        input("Press Enter for next puzzle...")
+                        tactics.advance_puzzle()
+                        break
 
     def play(self):
         os.system('cls' if os.name == 'nt' else 'clear')
         print("=== POSITIONAL CHESS AI ===")
-        mode = input("(1) PvP (2) PvE: ")
+        mode = input("(1) PvP (2) PvE (3) Tactics Training: ")
+        if mode == '3':
+            self.play_tactics()
+            return
         if mode == '2': self.ai_color = 'black' if input("Choose color (w/b): ") == 'w' else 'white'
         msg = "Ready."
         while True:
