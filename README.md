@@ -46,11 +46,27 @@ terminal-chess
 ```
 
 That launches the interactive chess menu.
+If you choose PvE from the menu, you will also be prompted for a difficulty
+level that changes the AI search depth.
 
 You can also jump straight into tactics training:
 
 ```bash
 terminal-chess tactics
+```
+
+To start in a specific band, pass a target rating:
+
+```bash
+terminal-chess tactics 1200
+```
+
+That loads puzzles in the 1100-1300 range.
+
+If you want the full puzzle pool regardless of the saved target rating:
+
+```bash
+terminal-chess tactics all
 ```
 
 ## Importing Puzzles
@@ -71,6 +87,7 @@ It will prompt for:
 - a puzzle count limit, defaulting to 500
 
 The importer automatically filters to target rating +/- 100.
+You can also nudge the target up or down in 100-point steps when prompted.
 
 If you want to run it directly, the same script works on its own too:
 
@@ -79,7 +96,13 @@ python import_puzzles.py
 ```
 
 If you want a non-interactive import, you can still pass flags like `--target-rating`
-and `--limit` manually.
+and `--limit` manually. You can also nudge the target in 100-point steps without
+prompts:
+
+```bash
+terminal-chess import --target-rating 1200 --adjust 100 --limit 500
+terminal-chess import --target-rating 1200 --adjust -100 --limit 500
+```
 
 ## Packaging Note
 
@@ -102,3 +125,27 @@ That will pull in the declared dependency list from `pyproject.toml`.
 
 For WSL or other externally managed Python installs, prefer the virtual
 environment flow above instead of installing system-wide.
+
+## Config
+
+The app stores a small JSON config at:
+
+```bash
+~/.config/terminal-chess/config.json
+```
+
+It remembers:
+- the last tactics target rating
+- the last PvE depth choice
+
+Delete that file if you want to reset the saved defaults, or use the CLI:
+
+```bash
+terminal-chess config reset
+terminal-chess config show
+terminal-chess config set tactics 1200
+terminal-chess config set depth 4
+```
+
+Yes, on Linux and WSL this lives under the current user's home directory at
+`~/.config/terminal-chess/config.json`.

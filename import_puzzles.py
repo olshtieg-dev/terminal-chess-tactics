@@ -78,12 +78,39 @@ def prompt_yes_no(prompt, default=True):
         print("Please answer yes or no.")
 
 
+def prompt_rating_offset(target_rating):
+    while True:
+        raw = input("Adjust target rating: [+100, -100, or Enter to keep]: ").strip().lower()
+        if not raw:
+            return target_rating
+        if raw in ("+100", "100", "up", "higher", "h"):
+            return target_rating + 100
+        if raw in ("-100", "down", "lower", "l"):
+            return target_rating - 100
+        print("Please enter +100, -100, or press Enter to keep the current target.")
+
+
+def apply_rating_adjustment(target_rating, adjustment):
+    if adjustment is None:
+        return target_rating
+    if adjustment not in (-100, 0, 100):
+        raise ValueError("adjustment must be one of -100, 0, or 100")
+    return target_rating + adjustment
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Download and filter Lichess puzzle CSV data.")
     parser.add_argument("--target-rating", type=int, default=None, help="Target rating to filter around.")
     parser.add_argument("--min-rating", type=int, default=None, help="Lower bound when not using --target-rating.")
     parser.add_argument("--max-rating", type=int, default=None, help="Upper bound when not using --target-rating.")
     parser.add_argument("--limit", type=int, default=None, help="Max puzzles to write.")
+    parser.add_argument(
+        "--adjust",
+        type=int,
+        choices=(-100, 0, 100),
+        default=None,
+        help="Adjust --target-rating by 100-point steps without prompting.",
+    )
     parser.add_argument("--download", action="store_true", help="Download the official zst file first.")
     parser.add_argument("--source", default="lichess_db_puzzle.csv.zst", help="Path to a local .zst file.")
     parser.add_argument("--output", default="puzzles.csv", help="Output CSV path.")
@@ -92,6 +119,12 @@ def main(argv=None):
     if args.target_rating is None and (args.min_rating is None or args.max_rating is None):
         target = prompt_int("Target rating", 1200)
         args.target_rating = target
+
+    if args.target_rating is not None:
+        args.target_rating = apply_rating_adjustment(args.target_rating, args.adjust)
+
+    if args.target_rating is not None and args.adjust is None:
+        args.target_rating = prompt_rating_offset(args.target_rating)
 
     if args.target_rating is not None:
         min_rating = args.target_rating - 100

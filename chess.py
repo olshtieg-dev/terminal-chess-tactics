@@ -2,6 +2,8 @@ import os
 import csv
 import json
 import sys
+import random
+from pathlib import Path
 
 PIECES = {
     'white': {'P': '♙', 'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔'},
@@ -9,6 +11,8 @@ PIECES = {
 }
 
 W_SQUARE, B_SQUARE, RESET = "\033[48;5;252m\033[38;5;232m", "\033[48;5;238m\033[38;5;255m", "\033[0m"
+WHITE_PIECE, BLACK_PIECE = "\033[38;5;46m", "\033[38;5;196m"
+CONFIG_PATH = Path.home() / ".config" / "terminal-chess" / "config.json"
 
 # --- Piece-Square Tables (White perspective, flip for Black) ---
 PST = {
@@ -44,10 +48,50 @@ def fen_to_board(fen):
 
     return board
 
+
+def load_config():
+    default = {
+        "last_tactics_target_rating": None,
+        "last_pve_depth": 3,
+    }
+    if not CONFIG_PATH.exists():
+        return default
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return default
+        default.update({
+            "last_tactics_target_rating": data.get("last_tactics_target_rating"),
+            "last_pve_depth": data.get("last_pve_depth", 3),
+        })
+        return default
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def save_config(config):
+    try:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
+    except OSError:
+        pass
+
+
+def reset_config():
+    try:
+        if CONFIG_PATH.exists():
+            CONFIG_PATH.unlink()
+    except OSError:
+        pass
+
 class TacticsEngine:
-    def __init__(self, puzzle_list=None, puzzle_path="puzzles.csv", stats_path="user_stats.json"):
+    def __init__(self, puzzle_list=None, puzzle_path="puzzles.csv", stats_path="user_stats.json", min_rating=None, max_rating=None):
         self.puzzle_path = puzzle_path
         self.stats_path = stats_path
+        self.min_rating = min_rating
+        self.max_rating = max_rating
         self.puzzles = puzzle_list if puzzle_list is not None else self.load_puzzles()
         self.current_idx = 0
         self.stats = {"correct": 0, "wrong": 0}
@@ -66,11 +110,16 @@ class TacticsEngine:
                         moves_raw = (row.get("Moves") or row.get("moves") or "").strip()
                         if not puzzle_id or not fen or not moves_raw:
                             continue
+                        rating = int(row["Rating"]) if row.get("Rating", "").strip().isdigit() else None
+                        if self.min_rating is not None and rating is not None and rating < self.min_rating:
+                            continue
+                        if self.max_rating is not None and rating is not None and rating > self.max_rating:
+                            continue
                         puzzles.append({
                             "id": puzzle_id,
                             "fen": fen,
                             "moves": moves_raw.split(),
-                            "rating": int(row["Rating"]) if row.get("Rating", "").strip().isdigit() else row.get("Rating", "").strip(),
+                            "rating": rating if rating is not None else row.get("Rating", "").strip(),
                             "rating_deviation": int(row["RatingDeviation"]) if row.get("RatingDeviation", "").strip().isdigit() else row.get("RatingDeviation", "").strip(),
                             "popularity": int(row["Popularity"]) if row.get("Popularity", "").strip().isdigit() else row.get("Popularity", "").strip(),
                             "nb_plays": int(row["NbPlays"]) if row.get("NbPlays", "").strip().isdigit() else row.get("NbPlays", "").strip(),
@@ -116,11 +165,11 @@ class TacticsEngine:
 
     def get_next_puzzle(self):
         solved = set(self.user_stats.get("solved_ids", []))
-        for idx, puzzle in enumerate(self.puzzles):
-            if puzzle.get("id") not in solved:
-                self.current_idx = idx
-                return puzzle
-        return None
+        remaining = [(idx, puzzle) for idx, puzzle in enumerate(self.puzzles) if puzzle.get("id") not in solved]
+        if not remaining:
+            return None
+        self.current_idx, puzzle = random.choice(remaining)
+        return puzzle
 
     def mark_solved(self, puzzle):
         puzzle_id = puzzle.get("id")
@@ -173,6 +222,8 @@ class ChessGame:
         self.move_record = []
         self.moved_status = {(0,0):False, (0,4):False, (0,7):False, (7,0):False, (7,4):False, (7,7):False}
         self.ai_color = None
+        self.config = load_config()
+        self.ai_depth = self.config.get("last_pve_depth", 3)
 
     def reset_board(self):
         return [['r','n','b','q','k','b','n','r'],['p','p','p','p','p','p','p','p'],[' ']*8,[' ']*8,[' ']*8,[' ']*8,['P','P','P','P','P','P','P','P'],['R','N','B','Q','K','B','N','R']]
@@ -218,8 +269,12 @@ class ChessGame:
             print(f" {8-r} ", end="")
             for c, piece in enumerate(row):
                 color = W_SQUARE if (r + c) % 2 == 0 else B_SQUARE
+                if piece == ' ':
+                    print(f"{color}   {RESET}", end="")
+                    continue
                 symbol = PIECES['black'].get(piece, PIECES['white'].get(piece, " "))
-                print(f"{color} {symbol} {RESET}", end="")
+                piece_color = WHITE_PIECE if piece.isupper() else BLACK_PIECE
+                print(f"{color}{piece_color} {symbol} {RESET}", end="")
             print(f" {8-r}")
         print("    a  b  c  d  e  f  g  h\n")
         if msg: print(f" >> {msg}")
@@ -317,7 +372,7 @@ class ChessGame:
         best, b_val = None, (float('inf') if self.turn == 'black' else -float('inf'))
         for m in mvs:
             tmp = [row[:] for row in self.board]; tmp[m[2]][m[3]], tmp[m[0]][m[1]] = tmp[m[0]][m[1]], ' '
-            v = self.minimax(tmp, 3, -float('inf'), float('inf'), self.turn == 'black')
+            v = self.minimax(tmp, self.ai_depth, -float('inf'), float('inf'), self.turn == 'black')
             if (self.turn == 'black' and v < b_val) or (self.turn == 'white' and v > b_val):
                 b_val, best = v, m
         return f"{chr(best[1]+97)}{8-best[0]}{chr(best[3]+97)}{8-best[2]}"
@@ -329,8 +384,58 @@ class ChessGame:
             return True, ""
         return self.apply_uci_move(cmd)
 
-    def play_tactics(self):
-        tactics = TacticsEngine()
+    def choose_pve_difficulty(self):
+        last_depth = self.config.get("last_pve_depth", 3)
+        default_choice = {
+            2: "1",
+            3: "2",
+            4: "3",
+        }.get(last_depth, "2")
+        print("Choose PvE difficulty:")
+        print("  1) Easy")
+        print("  2) Normal")
+        print("  3) Hard")
+        print("  4) Custom depth")
+        choice = input(f"Difficulty [{default_choice}]: ").strip()
+        if not choice:
+            choice = default_choice
+        if choice == "1":
+            depth = 2
+        elif choice == "3":
+            depth = 4
+        elif choice == "4":
+            while True:
+                raw = input("Enter custom AI depth (1-6 recommended) [3]: ").strip()
+                if not raw:
+                    depth = 3
+                    break
+                try:
+                    depth = max(1, int(raw))
+                    break
+                except ValueError:
+                    print("Please enter a whole number.")
+        else:
+            depth = 3
+        self.config["last_pve_depth"] = depth
+        save_config(self.config)
+        return depth
+
+    def reset_saved_defaults(self):
+        reset_config()
+        self.config = load_config()
+        self.ai_depth = self.config.get("last_pve_depth", 3)
+
+    def play_tactics(self, target_rating=None, force_all=False):
+        min_rating = max_rating = None
+        if target_rating is None and not force_all:
+            target_rating = self.config.get("last_tactics_target_rating")
+        if target_rating is not None:
+            min_rating = target_rating - 100
+            max_rating = target_rating + 100
+            self.config["last_tactics_target_rating"] = target_rating
+            save_config(self.config)
+
+        tactics = TacticsEngine(min_rating=min_rating, max_rating=max_rating)
         if not tactics.puzzles:
             print("No puzzles found. Create puzzles.json first.")
             input("Press Enter to return...")
@@ -345,8 +450,13 @@ class ChessGame:
 
             tactics.load_puzzle(self)
             while True:
-                self.render(f"Tactics: {puzzle.get('difficulty', 'Unknown')} | Correct: {tactics.user_stats['correct']} Wrong: {tactics.user_stats['wrong']}")
-                cmd = input("Enter move (or type 'skip', 'exit'): ").strip().lower()
+                self.render(
+                    f"Tactics: {puzzle.get('difficulty', 'Unknown')} | "
+                    f"Rating: {puzzle.get('rating', 'Unknown')} | "
+                    f"{self.turn.capitalize()} to move | "
+                    f"Correct: {tactics.user_stats['correct']} Wrong: {tactics.user_stats['wrong']}"
+                )
+                cmd = input(f"{self.turn.capitalize()} to move (or type 'skip', 'exit'): ").strip().lower()
 
                 if cmd in ("exit", "quit", "q"):
                     return
@@ -401,7 +511,9 @@ class ChessGame:
         if mode == '3':
             self.play_tactics()
             return
-        if mode == '2': self.ai_color = 'black' if input("Choose color (w/b): ") == 'w' else 'white'
+        if mode == '2':
+            self.ai_color = 'black' if input("Choose color (w/b): ") == 'w' else 'white'
+            self.ai_depth = self.choose_pve_difficulty()
         msg = "Ready."
         while True:
             self.render(msg)
