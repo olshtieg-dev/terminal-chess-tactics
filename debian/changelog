@@ -1,0 +1,5 @@
+terminal-chess (0.1.1-1) unstable; urgency=medium
+
+  * Initial Debian packaging scaffold for the terminal chess project.
+
+ -- Otis M. <otism@example.com>  Wed, 22 Apr 2026 12:00:00 -0400
