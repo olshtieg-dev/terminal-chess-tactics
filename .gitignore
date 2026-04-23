@@ -30,4 +30,3 @@ Thumbs.db
 
 # Local puzzle/source artifacts that should stay out of git
 lichess_db_puzzle.csv.zst
-user_stats.json

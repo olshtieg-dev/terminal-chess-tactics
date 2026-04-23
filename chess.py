@@ -5,6 +5,8 @@ import sys
 import random
 from pathlib import Path
 
+from app_paths import config_path, user_stats_path
+
 PIECES = {
     'white': {'P': '♙', 'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔'},
     'black': {'p': '♟', 'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚'}
@@ -12,7 +14,9 @@ PIECES = {
 
 W_SQUARE, B_SQUARE, RESET = "\033[48;5;252m\033[38;5;232m", "\033[48;5;238m\033[38;5;255m", "\033[0m"
 WHITE_PIECE, BLACK_PIECE = "\033[38;5;46m", "\033[38;5;196m"
-CONFIG_PATH = Path.home() / ".config" / "terminal-chess" / "config.json"
+CONFIG_PATH = config_path()
+USER_STATS_PATH = user_stats_path()
+LEGACY_USER_STATS_PATH = Path("user_stats.json")
 
 # --- Piece-Square Tables (White perspective, flip for Black) ---
 PST = {

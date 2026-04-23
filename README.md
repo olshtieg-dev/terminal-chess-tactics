@@ -1,151 +1,147 @@
-# Tactics Testing
+# Terminal Chess
 
-A small sandbox repo for experimenting with chess tactics ideas, puzzles, and testing workflows.
+Terminal Chess is a small, self-contained chess project built for the terminal.
+It includes a playable chess menu, a simple built-in AI, a tactics trainer that
+loads real puzzle data, and a CLI wrapper that is being shaped for packaging as
+a Debian-style `.deb`.
 
-## Goal
+The project is intentionally lightweight:
+- no web frontend
+- no database
+- no framework layer
+- just Python, a puzzle import helper, and a terminal UI
 
-This repo will be used to play around with the next step of the project before folding anything back into the main chess codebase.
+That makes it a good fit for iterative chess experimentation and for distro
+packaging on Debian-based systems or any environment that still expects a `.deb`
+artifact.
 
-## Status
+## What It Does
 
-- Scaffold only
-- Ready for experiments
+- `PvP` mode lets two humans play on the same terminal.
+- `PvE` mode lets you play against a basic built-in AI.
+- `Tactics` mode loads puzzle positions from `puzzles.csv` and walks through
+  the solution line one move at a time.
+- `import` builds a local puzzle file from the official Lichess puzzle dump.
+- `config` stores a few saved preferences under your home directory.
 
-## Pre-Packaging Install
+## Local Setup
 
-If you are running from source in WSL or another Linux shell, use a virtual
-environment before packaging or installing the project:
+The cleanest way to run this locally is from a virtual environment. On WSL or
+another Linux shell, use this flow:
 
 ```bash
-cd /mnt/c/Users/otism/code/tactics-testing
+cd ~/code/tactics-testing
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip setuptools wheel
-python -m pip install .
+python -m pip install -e .
 ```
 
-After that, launch the app with:
+That keeps the install local to the project and lets your code changes load
+immediately.
+
+## Basic Commands
+
+Launch the main menu:
 
 ```bash
 terminal-chess
 ```
 
-If you are still iterating on the source tree, you can also run the module
-directly from the activated environment:
+Show the built-in command help:
 
 ```bash
-python -m terminal_chess
+terminal-chess -help
 ```
 
-## Running
-
-If the project is installed or packaged, the main command is:
-
-```bash
-terminal-chess
-```
-
-That launches the interactive chess menu.
-If you choose PvE from the menu, you will also be prompted for a difficulty
-level that changes the AI search depth.
-
-You can also jump straight into tactics training:
+Start tactics mode directly:
 
 ```bash
 terminal-chess tactics
 ```
 
-To start in a specific band, pass a target rating:
+Start tactics mode for a specific rating band:
 
 ```bash
 terminal-chess tactics 1200
 ```
 
-That loads puzzles in the 1100-1300 range.
-
-If you want the full puzzle pool regardless of the saved target rating:
+Load the full puzzle pool and ignore the saved target rating:
 
 ```bash
 terminal-chess tactics all
 ```
 
-## Importing Puzzles
-
-The tactics trainer uses the official Lichess puzzle CSV format. The helper script
-[`import_puzzles.py`](/c:/Users/otism/code/tactics-testing/import_puzzles.py) can download
-the puzzle dump, filter it around a target rating, and write a local [`puzzles.csv`](/c:/Users/otism/code/tactics-testing/puzzles.csv)
-that the game reads directly.
-
-The default import flow is interactive:
+Import puzzles from the Lichess dump:
 
 ```bash
 terminal-chess import
 ```
 
-It will prompt for:
-- a target rating
-- a puzzle count limit, defaulting to 500
+## Config Commands
 
-The importer automatically filters to target rating +/- 100.
-You can also nudge the target up or down in 100-point steps when prompted.
-
-If you want to run it directly, the same script works on its own too:
-
-```bash
-python import_puzzles.py
-```
-
-If you want a non-interactive import, you can still pass flags like `--target-rating`
-and `--limit` manually. You can also nudge the target in 100-point steps without
-prompts:
-
-```bash
-terminal-chess import --target-rating 1200 --adjust 100 --limit 500
-terminal-chess import --target-rating 1200 --adjust -100 --limit 500
-```
-
-## Packaging Note
-
-This repo now includes a `pyproject.toml` and a `terminal-chess` console script entry
-point, so packagers can install the project and expose the `terminal-chess` command
-from their distro package.
-
-## Dependencies
-
-Runtime dependency:
-- `zstandard` for reading the official Lichess `.zst` puzzle dump during import
-
-Install the project with:
-
-```bash
-pip install .
-```
-
-That will pull in the declared dependency list from `pyproject.toml`.
-
-For WSL or other externally managed Python installs, prefer the virtual
-environment flow above instead of installing system-wide.
-
-## Config
-
-The app stores a small JSON config at:
+The app stores its preferences using the XDG defaults:
 
 ```bash
 ~/.config/terminal-chess/config.json
 ```
 
-It remembers:
-- the last tactics target rating
-- the last PvE depth choice
-
-Delete that file if you want to reset the saved defaults, or use the CLI:
+You can inspect or reset the saved defaults with:
 
 ```bash
-terminal-chess config reset
 terminal-chess config show
+terminal-chess config reset
+```
+
+You can also update the stored tactics target or PvE depth:
+
+```bash
 terminal-chess config set tactics 1200
 terminal-chess config set depth 4
 ```
 
-Yes, on Linux and WSL this lives under the current user's home directory at
-`~/.config/terminal-chess/config.json`.
+The saved values remember:
+- the last tactics target rating
+- the last PvE depth choice
+
+If `XDG_CONFIG_HOME` is set, the app will respect it.
+
+## Puzzle Data
+
+The tactics trainer expects a local `puzzles.csv` in the repo root.
+That file is built from the official Lichess puzzle dump using
+[`import_puzzles.py`](./import_puzzles.py).
+
+The import flow is interactive by default:
+
+```bash
+terminal-chess import
+```
+
+If you are experimenting directly, you can also run the helper script on its own:
+
+```bash
+python import_puzzles.py
+```
+
+## State Files
+
+User puzzle progress is stored outside the repo in app state:
+
+```bash
+~/.local/state/terminal-chess/user_stats.json
+```
+
+That file tracks solved puzzle IDs plus the tactics correct/wrong counters.
+If `XDG_STATE_HOME` is set, the app will respect it.
+
+## Debian Packaging Direction
+
+The project already has:
+- a `pyproject.toml`
+- a `terminal-chess` console script entry point
+- XDG-aware config and state paths
+
+That keeps it close to a portable `.deb` package layout. The next step is to
+wire up Debian packaging metadata and confirm the install works cleanly across
+Linux systems that still use `.deb` packages.

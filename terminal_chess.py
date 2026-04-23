@@ -1,13 +1,13 @@
 import sys
 import subprocess
 import json
-from pathlib import Path
 
 from chess import ChessGame
 import import_puzzles
+from app_paths import config_path
 
 
-CONFIG_PATH = Path.home() / ".config" / "terminal-chess" / "config.json"
+CONFIG_PATH = config_path()
 
 
 def save_config(config):
@@ -38,6 +38,20 @@ def ensure_zstandard():
         return False
 
 
+def print_usage():
+    print("terminal-chess commands:")
+    print("  terminal-chess              Launch the chess menu")
+    print("  terminal-chess play         Launch the chess menu")
+    print("  terminal-chess config show   Show saved defaults")
+    print("  terminal-chess config set tactics 1200")
+    print("  terminal-chess config set depth 4")
+    print("  terminal-chess config reset  Clear saved defaults")
+    print("  terminal-chess tactics      Jump straight to tactics mode")
+    print("  terminal-chess tactics 1200  Start tactics in the 1100-1300 band")
+    print("  terminal-chess tactics all   Start tactics with no rating filter")
+    print("  terminal-chess import       Build puzzles.csv from the Lichess dump")
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
 
@@ -46,6 +60,10 @@ def main(argv=None):
         return 0
 
     command = args[0]
+    if command in ("help", "-h", "--help", "-help"):
+        print_usage()
+        return 0
+
     if command == "config":
         if len(args) > 1 and args[1] in ("set", "save"):
             if len(args) < 4:
@@ -79,7 +97,7 @@ def main(argv=None):
             print("Saved config:")
             print(f"  last_tactics_target_rating: {config.get('last_tactics_target_rating')}")
             print(f"  last_pve_depth: {config.get('last_pve_depth')}")
-            print(f"  path: ~/.config/terminal-chess/config.json")
+            print(f"  path: {CONFIG_PATH}")
             return 0
         if len(args) > 1 and args[1] in ("reset", "clear", "wipe"):
             game = ChessGame()
@@ -92,7 +110,7 @@ def main(argv=None):
             print("  terminal-chess config set tactics 1200")
             print("  terminal-chess config set depth 4")
             print("  terminal-chess config reset")
-            print("Clears ~/.config/terminal-chess/config.json")
+            print(f"Clears {CONFIG_PATH}")
             return 0
         print("Usage: terminal-chess config [show|set|reset]")
         return 1
@@ -123,22 +141,8 @@ def main(argv=None):
         import_puzzles.main(args[1:])
         return 0
 
-    if command in ("help", "-h", "--help"):
-        print("terminal-chess commands:")
-        print("  terminal-chess            Launch the chess menu")
-        print("  terminal-chess play       Launch the chess menu")
-        print("  terminal-chess config show   Show saved defaults")
-        print("  terminal-chess config set tactics 1200")
-        print("  terminal-chess config set depth 4")
-        print("  terminal-chess config reset  Clear saved defaults")
-        print("  terminal-chess tactics    Jump straight to tactics mode")
-        print("  terminal-chess tactics 1200  Start tactics in the 1100-1300 band")
-        print("  terminal-chess tactics all    Start tactics with no rating filter")
-        print("  terminal-chess import     Build puzzles.csv from the Lichess dump")
-        return 0
-
     print(f"Unknown command: {command}")
-    print("Run `terminal-chess --help` for usage.")
+    print("Run `terminal-chess -help` for usage.")
     return 1
 
 
